@@ -43,6 +43,8 @@ make build
 | `--listen` | `127.0.0.1:8082` | Portal の待受 |
 | `--homehub-url` | `http://127.0.0.1:8081` | Homehub API の接続先 |
 | `--assets` | 未指定 | 開発時の外部 Vue ビルド結果 |
+| `--api-only` | 無効 | 画面を読み込まず、`/healthz` と画面用 API だけを提供する。`--assets` とは併用不可 |
+| `--homehub-socket` | 未指定 | HomeHub HTTP 中継用 Unix ソケットの絶対パス。`--homehub-url` とは併用不可 |
 
 Homehub API への接続は Go サーバーから行います。ブラウザからループバックの API へ直接接続しません。
 API が起動していなくても Portal とアプリのリンクは表示でき、機器データは取得失敗として表示します。
@@ -50,6 +52,21 @@ API が起動していなくても Portal とアプリのリンクは表示で�
 
 `--homehub-url` は HTTP(S) のベース URL です。API のパスはサーバー側で固定しています。
 接続・応答の期限は4秒、応答上限は1 MiBです。ブラウザの Cookie・Authorization は転送しません。
+
+## SPA と API を分ける場合
+
+従来の `make build` と `make linux-amd64` は Vue を埋め込む。
+分離構成では次のコマンドで `apps/web/dist/` と画面を含まない API バイナリを生成する。
+
+```sh
+make split
+./dist/portal-api serve --api-only --listen 127.0.0.1:8082 --homehub-socket /run/homehub/homehub.sock
+```
+
+Linux amd64 向けは `VERSION=lab make split-linux-amd64` で `dist/portal-api-linux-amd64` を生成する。
+Web サーバーは `apps/web/dist/` をルートから配信し、同一オリジンの `/healthz` と `/api/` を
+Go に渡す。HomeHub の `/v1/` は公開しない。ソケット接続に失敗した場合は対象の API が 503 を返し、
+TCP 接続への切り替えは行わない。Web と Go の起動に HomeHub の起動完了は不要。
 
 ## 開発
 

@@ -19,7 +19,7 @@ var Version = "dev"
 
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintln(stdout, "Usage: home-portal serve [--listen 127.0.0.1:8082] [--homehub-url http://127.0.0.1:8081] [--assets directory]\n       home-portal version")
+		fmt.Fprintln(stdout, "Usage: home-portal serve [--listen 127.0.0.1:8082] [--homehub-url URL | --homehub-socket path] [--assets directory | --api-only]\n       home-portal version")
 		return 0
 	}
 	if args[0] == "version" && len(args) == 1 {
@@ -34,6 +34,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	listen := flags.String("listen", "127.0.0.1:8082", "HTTP listen address")
 	source := flags.String("homehub-url", "http://127.0.0.1:8081", "Homehub API base URL")
+	socket := flags.String("homehub-socket", "", "absolute path to the Homehub HTTP Unix socket")
+	apiOnly := flags.Bool("api-only", false, "serve only the read-only API and /healthz")
 	assets := flags.String("assets", "", "external frontend directory (development only)")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -45,13 +47,28 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "a non-empty --listen is required; positional arguments are not accepted")
 		return 2
 	}
-	logger := slog.New(slog.NewJSONHandler(stderr, nil))
-	web, err := webui.Handler(*assets)
-	if err != nil {
-		logger.Error("load frontend", "error", err)
-		return 1
+	set := make(map[string]bool)
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if (*apiOnly && set["assets"]) || (set["homehub-socket"] && set["homehub-url"]) {
+		fmt.Fprintln(stderr, "choose one frontend mode and one Homehub connection")
+		return 2
 	}
-	handler, err := httpapi.New(*source, web, logger)
+	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	web := http.NotFoundHandler()
+	var err error
+	if !*apiOnly {
+		web, err = webui.Handler(*assets)
+		if err != nil {
+			logger.Error("load frontend", "error", err)
+			return 1
+		}
+	}
+	var handler http.Handler
+	if set["homehub-socket"] {
+		handler, err = httpapi.NewUnix(*socket, web, logger)
+	} else {
+		handler, err = httpapi.New(*source, web, logger)
+	}
 	if err != nil {
 		logger.Error("configure API", "error", err)
 		return 2

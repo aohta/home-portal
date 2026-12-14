@@ -14,9 +14,14 @@ if [[ ! -f apps/web/node_modules/.package-lock.json || apps/web/package-lock.jso
   (cd apps/web && npm ci --ignore-scripts)
 fi
 (cd apps/web && npm run build)
-node scripts/copy-assets.mjs
+tags=embedded
+if [[ "${1:-}" == --split ]]; then
+  tags=""
+else
+  node scripts/copy-assets.mjs
+fi
 mkdir -p "$(dirname "${output}")"
-CGO_ENABLED=0 go build -trimpath -tags embedded \
+CGO_ENABLED=0 go build -trimpath -tags "${tags}" \
   -ldflags "-X github.com/aohta/home-portal/internal/command.Version=${version}" \
   -o "${output}" ./cmd/home-portal
-echo "built ${output} (Vue frontend included)"
+echo "built ${output} and apps/web/dist"
