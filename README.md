@@ -2,7 +2,8 @@
 
 家庭内アプリへの入口と、SwitchBot 機器の最新の観測値を表示するポータルです。
 勤怠管理アプリと同じ Go + Vue 3 + TypeScript + Vite + Element Plus の構成とデザイントークンを使います。
-Vue のビルド結果を Go に埋め込み、CGO 不要の単一バイナリとして配布します。
+本番では Vue SPA を OpenResty から配信し、同じ Pod の Go API が HomeHub から観測値を取得します。
+ローカルでは画面を埋め込んだ単一バイナリでも動作します。
 
 ## 表示内容
 
@@ -24,10 +25,33 @@ Vue のビルド結果を Go に埋め込み、CGO 不要の単一バイナリ�
 収集結果が15分以上更新されなければ、その日時と更新遅延を表示します。
 容量の取得失敗は機器データの表示に影響しません。
 
-## ビルド・起動
+## 本番用のビルドと更新
 
 Go は `.tool-versions`、Node.js は `apps/web/package.json` を参照してください。
 依存のバージョンは勤怠管理アプリと揃え、`package-lock.json` に固定しています。
+
+配布するコミットを選び、リポジトリのルートで実行します。
+
+```sh
+make split-linux-amd64
+```
+
+同じビルドで生成した `apps/web/dist/`（SPA）と `dist/portal-api-linux-amd64`（Go API）を
+対で更新します。ビルドだけでは本番に反映されません。
+[home-server の更新・切り戻し手順](https://github.com/aohta/home-server/blob/main/docs/portal-releases.md)
+に沿って現行版と照合し、更新候補を検証してから切り替えます。
+
+- LAN 入口の OpenResty は `/kintai/` と `/cooking/` を各アプリに振り分けます。
+  Portal Web は `/` から SPA を配信し、`/healthz` と `/api/` 以下を Pod 内の `127.0.0.1:8082` に転送します。
+- Go API は `--api-only --homehub-socket /run/homehub/homehub.sock` で起動します。
+  HomeHub の `/v1/` は LAN に公開しません。中継に接続できない場合、対象の API は 503 を返し、TCP には切り替えません。
+- `/healthz` は Portal 自体の生存確認です。更新後は `/api/devices` と `/api/disks` の応答も確認します。
+
+Podman Quadlet、公開範囲、ルーティングは `home-server` で管理します。
+[本番構成図](https://github.com/aohta/home-server/blob/main/docs/openresty-architecture.md) と
+[ログの確認手順](https://github.com/aohta/home-server/blob/main/docs/portal-operations.md) を参照してください。
+
+## ローカルでのビルド・起動
 
 ```sh
 make build
@@ -37,6 +61,7 @@ make build
 `http://127.0.0.1:8082/` を開きます。`make build` は初回または依存の変更時に
 `npm ci --ignore-scripts` を実行し、Vue の型検査・ビルドと Go の埋め込みビルドを行います。
 実行時に Node.js、Go、ソースディレクトリは不要です。
+Linux amd64 向けの単一バイナリは `make linux-amd64` で `dist/home-portal-linux-amd64` に生成できます。
 
 | 引数 | 既定値 | 用途 |
 | --- | --- | --- |
@@ -46,27 +71,21 @@ make build
 | `--api-only` | 無効 | 画面を読み込まず、`/healthz` と画面用 API だけを提供する。`--assets` とは併用不可 |
 | `--homehub-socket` | 未指定 | HomeHub HTTP 中継用 Unix ソケットの絶対パス。`--homehub-url` とは併用不可 |
 
-Homehub API への接続は Go サーバーから行います。ブラウザからループバックの API へ直接接続しません。
-API が起動していなくても Portal とアプリのリンクは表示でき、機器データは取得失敗として表示します。
-`/healthz` は Portal 自体の生存確認です。機器データの取得可否・鮮度を保証するものではありません。
+HomeHub API への接続は Go サーバーから行います。ブラウザからループバックの API へ直接接続しません。
+HomeHub が停止していても Portal とアプリのリンクは表示でき、機器データは取得失敗として表示します。
 
 `--homehub-url` は HTTP(S) のベース URL です。API のパスはサーバー側で固定しています。
 接続・応答の期限は4秒、応答上限は1 MiBです。ブラウザの Cookie・Authorization は転送しません。
 
-## SPA と API を分ける場合
+### API だけを起動する場合
 
-従来の `make build` と `make linux-amd64` は Vue を埋め込む。
-分離構成では次のコマンドで `apps/web/dist/` と画面を含まない API バイナリを生成する。
+`make split` は手元の OS 向けに画面を含まない API バイナリと、配信用の SPA を生成します。
+次の例では HomeHub の接続先に既定の `http://127.0.0.1:8081` を使います。
 
 ```sh
 make split
-./dist/portal-api serve --api-only --listen 127.0.0.1:8082 --homehub-socket /run/homehub/homehub.sock
+./dist/portal-api serve --api-only
 ```
-
-Linux amd64 向けは `VERSION=lab make split-linux-amd64` で `dist/portal-api-linux-amd64` を生成する。
-Web サーバーは `apps/web/dist/` をルートから配信し、同一オリジンの `/healthz` と `/api/` を
-Go に渡す。HomeHub の `/v1/` は公開しない。ソケット接続に失敗した場合は対象の API が 503 を返し、
-TCP 接続への切り替えは行わない。Web と Go の起動に HomeHub の起動完了は不要。
 
 ## 開発
 
@@ -99,18 +118,6 @@ Go の race 検査・テスト、Vue のデータ処理テスト、gofmt・go ve
 型検査・本番ビルド、空の作業ディレクトリから単一バイナリを起動する結合テストを実行します。
 テストは一時 HTTP サーバーの架空データを使い、実機や実データには接続しません。
 画面の表示・操作は別途ブラウザで確認します。
-
-## Linux 向け配布
-
-```sh
-VERSION=0.1.0 make linux-amd64
-```
-
-`dist/home-portal-linux-amd64` を生成します。サービス定義の例は
-[deploy/systemd/home-portal.service](deploy/systemd/home-portal.service) です。
-サーバーへの配置と Caddy のルート追加は `home-server` 側で管理します。
-既存の `/kintai/`・`/cooking/` の経路を維持し、Portal に割り当てる経路の残りを転送してください。
-API は家庭内向けです。公開範囲と接続元の制限は配置先で設定します。
 
 ## 構成とデザイン
 

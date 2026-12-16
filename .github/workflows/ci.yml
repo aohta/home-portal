@@ -30,6 +30,11 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --ignore-scripts
         working-directory: apps/web
+      - name: Verify production SPA and Linux amd64 API
+        run: |
+          make split-linux-amd64
+          test -s apps/web/dist/index.html
+          test -x dist/portal-api-linux-amd64
       - name: Test Go and Vue, analyze code and verify standalone binary
         run: make test check integration
       - name: Verify Linux amd64 build
