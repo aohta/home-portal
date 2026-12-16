@@ -7,8 +7,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"time"
 )
 
@@ -38,9 +40,30 @@ func New(source string, web http.Handler, logger *slog.Logger) (http.Handler, er
 		base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 		return nil, errors.New("--homehub-url must be an HTTP(S) base URL without credentials, query or fragment")
 	}
+	return newHandler(base, nil, web, logger), nil
+}
+
+// NewUnix connects only to the given local relay, even when an HTTP proxy is configured.
+func NewUnix(socket string, web http.Handler, logger *slog.Logger) (http.Handler, error) {
+	if !filepath.IsAbs(socket) {
+		return nil, errors.New("--homehub-socket must be an absolute path")
+	}
+	var dialer net.Dialer
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "unix", socket)
+		},
+		IdleConnTimeout: 30 * time.Second,
+	}
+	base := &url.URL{Scheme: "http", Host: "homehub"}
+	return newHandler(base, transport, web, logger), nil
+}
+
+func newHandler(base *url.URL, transport http.RoundTripper, web http.Handler, logger *slog.Logger) http.Handler {
 	endpoint := base.JoinPath("v1", "devices").String()
 	diskEndpoint := base.JoinPath("v1", "server", "disks").String()
 	client := &http.Client{
+		Transport:     transport,
 		Timeout:       4 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -84,7 +107,7 @@ func New(source string, web http.Handler, logger *slog.Logger) (http.Handler, er
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		mux.ServeHTTP(w, r)
-	}), nil
+	})
 }
 
 func readDevices(ctx context.Context, client *http.Client, endpoint string) (deviceResponse, error) {
