@@ -19,7 +19,7 @@
 未取得の値をゼロで補わず、取得失敗時は前回の値とエラーを表示します。
 一覧編集・認証・永続化用 DB は設けていません。
 
-容量は `home-server` の `disk.yml` が5分ごとに JSON へ保存し、`homehub-api` の
+容量は `home-server` の `playbooks/host/disk.yml` が5分ごとに JSON へ保存し、`homehub-api` の
 `/v1/server/disks` → Portal の `/api/disks` 経由で表示します。Portal は1分ごとに結果を取得します。
 共有ディレクトリ内のファイル合計ではなく、共有先が載るファイルシステム全体の容量です。
 収集結果が15分以上更新されなければ、その日時と更新遅延を表示します。
@@ -38,7 +38,7 @@ make split-linux-amd64
 
 同じビルドで生成した `apps/web/dist/`（SPA）と `dist/portal-api-linux-amd64`（Go API）を
 対で更新します。ビルドだけでは本番に反映されません。
-[home-server の更新・切り戻し手順](https://github.com/aohta/home-server/blob/main/docs/portal-releases.md)
+[home-server の更新・切り戻し手順](https://github.com/aohta/home-server/blob/main/docs/releases/portal-releases.md)
 に沿って現行版と照合し、更新候補を検証してから切り替えます。
 
 - LAN 入口の OpenResty は `/kintai/` と `/cooking/` を各アプリに振り分けます。
@@ -49,7 +49,7 @@ make split-linux-amd64
 
 Podman Quadlet、公開範囲、ルーティングは `home-server` で管理します。
 [本番構成図](https://github.com/aohta/home-server/blob/main/docs/openresty-architecture.md) と
-[ログの確認手順](https://github.com/aohta/home-server/blob/main/docs/portal-operations.md) を参照してください。
+[ログの確認手順](https://github.com/aohta/home-server/blob/main/docs/operations/portal-operations.md) を参照してください。
 
 ## ローカルでのビルド・起動
 
